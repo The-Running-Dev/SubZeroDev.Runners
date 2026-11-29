@@ -133,9 +133,12 @@ are outside L4. `SubZeroDev.Platform.Updater` is public and stays excluded (D1).
      Windows-only test assumptions now state each platform's behavior. L1 in the image and on Windows. L2 on the pool, [run 46044699137](https://github.com/AbsoluteZeroDev/SubZeroDev.Media/actions/runs/46044699137):
      - Linux tests passed on `subzerodev.runner.linux.beast.02` in attempt 2.
      - Windows tests and `windows-package` passed on `subzerodev.runner.windows.beast.win01`.
-   - Observed on beast during Media, not fixed:
+   - Observed on beast during Media:
      - Under load, the image's tests run about 3–5 times slower than locally (Core 3m50 against 47 s). Timing tests failed on CI but passed locally, a different set on each attempt: the edit worker's 5 s handshake (the tests now wait 60 s), MCP connects returning 499, and the 60 s bar for hashing 1000 images. A rerun passed.
+       - Cause: other jobs running on beast at the same time, not the per-slot limits. All five suites passed in a container capped at 4 CPUs and 4 GiB.
+       - Fixed in Media [#73](https://github.com/AbsoluteZeroDev/SubZeroDev.Media/pull/73) (`f78f956`, 2026-11-29). The MCP test client no longer gives up on the 5 s `server/discover` probe, which came back as HTTP 499 when cut short; initialization keeps its 60 s bound. The hashing bar is now 180 s and the grouping bar 15 s. L2 on the pool, [run 46287689044](https://github.com/AbsoluteZeroDev/SubZeroDev.Media/actions/runs/46287689044), passed in attempt 1: Linux tests and `web` on `subzerodev.runner.linux.beast.01`, `linux` on `subzerodev.runner.linux.beast.02`, Windows tests and `windows-package` on `subzerodev.runner.windows.beast.win01`.
      - One `windows-package` attempt failed in its post steps because `_actions` was missing on `win01`; the rerun passed.
+     - 2026-11-29: both Linux slots went offline after a Docker Desktop 4.99.0 auto-update failed to enable Windows features (DISM `0x8000ffff`) and rolled back. Docker Desktop then waited on its error dialog, and the Linux engine and WSL distros stayed stopped. `docker desktop start` and `restart` over SSH did not clear it; clicking **Continue** on beast's console brought both slots back.
    - Next: slice 6 is done for the `dotnet.yml` projects.
    - Licensing and HollowMoon are not on `dotnet.yml`; moving them is a separate owner decision.
 7. **Release, signing and deploy jobs (D6).**
