@@ -2,7 +2,7 @@
 
 Read [docs/runner-pool-plan.md](../docs/runner-pool-plan.md) first; its decisions D1–D4 still bind. S1–S9 in
 [runner-pool.md](runner-pool.md) built the pool and passed L3 on beast (2026-11-24). L4 moves the other
-repositories' jobs onto it. **L4 is done (2026-11-26):** slices 1–5 and 8 are complete; 6 and 7 are optional.
+repositories' jobs onto it. **L4 is done (2026-11-26):** slices 1–5 and 8 are complete; optional slices 6 and 7 are done too.
 
 ## Where the repositories are (checked on GitHub, 2026-11-24)
 
@@ -145,11 +145,18 @@ are outside L4. `SubZeroDev.Platform.Updater` is public and stays excluded (D1).
    - Only for the jobs the owner names: HotCorners and Media `release.yml`, HollowMoon `release.yml` (`package-signing`, `release`), and Licensing `container.yml` `deploy` (`production`).
    - Each keeps its environment and protection rules.
    - The first run of each is dispatched by the owner.
+   - Started 2026-11-30. The owner named all four. Each job's `runs-on` now reads the repository's D5 variable, already set to the pool; environments, secrets, triggers and steps are unchanged:
+     - HotCorners [#222](https://github.com/AbsoluteZeroDev/SubZeroDev.HotCorners/pull/222) (`bcf404c`): `release.yml` `release`.
+     - Media [#74](https://github.com/AbsoluteZeroDev/SubZeroDev.Media/pull/74) (`3acb978`): `release.yml` `release`, and `docs/self-hosted-runners.md` no longer says releases always run hosted.
+     - HollowMoon [#10](https://github.com/AbsoluteZeroDev/SubZeroDev.HollowMoon/pull/10) (`153dc64`): `release.yml` `build` (`package-signing`) and `publish` (`release`).
+     - Licensing [#98](https://github.com/AbsoluteZeroDev/SubZeroDev.Licensing/pull/98) (`becaf2e`): `container.yml` `Deploy` (`production`). `Deploy` runs only on a push to main, and `production` has a branch policy but no required reviewer, so the merge itself started its first pool run, [run 46324001974](https://github.com/AbsoluteZeroDev/SubZeroDev.Licensing/actions/runs/46324001974).
+   - None of these can run from a PR, so L2 is each job's first real run: a version tag for HotCorners and Media, a dispatch on main for HollowMoon. `win01` has `gh`, `git`, OpenSSH `ssh-keygen` and Node on its PATH; it has no Windows SDK `signtool`, so a signing path that needs one other than Velopack's own is unverified.
+   - Rollback is restoring the fixed label in that workflow. Clearing the variable would also move CI back to hosted.
 8. **Record (this repository).** Done 2026-11-26: L4 is done.
    - The validation table gets one L4 row per repository ([runner-pool-plan.md](../docs/runner-pool-plan.md#l4-by-repository)).
    - Checked on 2026-11-26 against each repository's main: every non-release job except Licensing `publish` reads its D5 variable (the HollowMoon smoke's `docs` uses the fixed `subzerodev-linux` label), and every variable those jobs read is set.
-   - Stay hosted, with their reasons: Licensing `ci.yml` `publish` (tag-only) and the D6 jobs in slice 7.
-   - Slices 6 and 7 are optional. Slice 6 ran 2026-11-26 to 2026-11-27 (see above); slice 7 is not started.
+   - Stay hosted, with their reasons: Licensing `ci.yml` `publish` (tag-only). The D6 jobs moved in slice 7 (2026-11-30).
+   - Slices 6 and 7 are optional. Slice 6 ran 2026-11-26 to 2026-11-27 and slice 7 on 2026-11-30 (see above).
    - L4 is done when every non-release job has passed L2 on the pool or has a recorded reason to stay hosted.
 
 ## Unchanged
