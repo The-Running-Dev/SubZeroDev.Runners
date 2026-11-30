@@ -58,6 +58,16 @@ function Assert-RunnerConfig($Config) {
         $count = $Config.$platform.count
         Require ($null -eq $count -or ((IsWholeNumber $count) -and $count -ge 0 -and $count -le 16)) "$platform.count must be null (keep what exists) or a whole number from 0 to 16."
     }
+    $ids = @{}
+    foreach ($entry in @($Config.linux.repositorySlots)) {
+        if ($null -eq $entry) { continue }
+        $id = "$($entry.id)"
+        Require ($id -cmatch '^[a-z]([a-z0-9-]{0,18}[a-z])?$' -and $id -notmatch '(^|-)docker$') "linux.repositorySlots id '$id' must be 1-20 lower-case letters, digits or hyphens, starting and ending with a letter and not ending in docker (a trailing number would read as a numbered slot, a trailing docker as a sidecar)."
+        Require (-not $ids.ContainsKey($id)) "linux.repositorySlots id '$id' is listed twice."
+        $ids[$id] = $true
+        Require ("$($entry.url)" -match '^https://github\.com/[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*$') "linux.repositorySlots '$id' url must be https://github.com/<owner>/<repository>."
+        Require (@($entry.labels).Count -ge 1 -and @($entry.labels | Where-Object { -not ($_ -is [string] -and $_ -match '^[a-zA-Z0-9][a-zA-Z0-9_.-]*$') }).Count -eq 0 -and @($entry.labels | Where-Object { $_ -in @($Config.linux.labels) }).Count -eq 0) "linux.repositorySlots '$id' labels must be one or more valid labels of its own, none of them in linux.labels."
+    }
     $signIn = $Config.windows.startAtSignIn
     Require ($null -eq $signIn -or $signIn -is [bool]) 'windows.startAtSignIn must be true or false.'
     $updateAtSignIn = $Config.windows.updateAtSignIn
@@ -325,7 +335,66 @@ function Get-LinuxSlots($Config, $Inventory, $Count = $Config.linux.count) {
                 Runtimes = "$($Config.linux.container)-runtimes$suffix"
             }
             Labels = $labels
+            Url = [string]$Config.github.url
+            Scope = $null
         }
+    }
+    foreach ($repositorySlot in @(Get-RepositorySlotSpecs $Config $Inventory $Count)) { New-RepositoryLinuxSlot $Config $Inventory $repositorySlot }
+}
+
+# Linux slots registered to one repository instead of github.url (linux.repositorySlots), so a repository the pool's owner
+# cannot reach (a personal-account repository, say) gets a runner only its own jobs see. Each is named by its id, never
+# numbered, and is wanted whenever the Linux count is set. A null count keeps exactly the live ones, configured or not, so a
+# slot removed from the settings still has names for Plan to retire.
+function Get-RepositorySlotSpecs($Config, $Inventory, $Count) {
+    $configured = @($Config.linux.repositorySlots | Where-Object { $_ })
+    $specs = [ordered]@{}
+    if ($null -ne $Count) {
+        foreach ($entry in $configured) { $specs["linux-$($entry.id)"] = [pscustomobject]@{ Id = [string]$entry.id; Url = [string]$entry.url; Labels = @($entry.labels) } }
+        return $specs.Values
+    }
+    foreach ($record in @($Inventory.slots | Where-Object { $_ -and $_.platform -eq 'linux' -and $_.state -in 'provisioning', 'active' -and "$($_.slotId)" -cmatch '^linux-[a-z]([a-z0-9-]*[a-z])?$' })) {
+        $id = "$($record.slotId)".Substring(6)
+        $entry = @($configured | Where-Object { $_.id -eq $id }) | Select-Object -First 1
+        $url = if ($entry) { [string]$entry.url } elseif ("$($record.scope)" -match '^repos/(.+)$') { "https://github.com/$($Matches[1])" }
+        $specs[$record.slotId] = [pscustomobject]@{ Id = $id; Url = $url; Labels = @(if ($entry) { $entry.labels }) }
+    }
+    $specs.Values
+}
+
+function New-RepositoryLinuxSlot($Config, $Inventory, $Spec) {
+    $hostId = Get-RunnerHostId $Config
+    $docker = $Config.linux.docker
+    $sidecar = $docker -and $docker.mode -eq 'sidecar'
+    $slotId = "linux-$($Spec.Id)"
+    $suffix = "-$($Spec.Id)"
+    $record = Get-InventorySlot $Inventory $slotId
+    $live = [bool]($record -and $record.state -in 'provisioning', 'active')
+    [pscustomobject][ordered]@{
+        Platform = 'linux'
+        Number = $null
+        SlotId = $slotId
+        New = -not $live
+        Legacy = $false
+        Composed = $live
+        RunnerName = "$($Config.linux.name).$hostId.$($Spec.Id)"
+        Directory = "$($Config.linux.directory)$suffix"
+        Container = "$($Config.linux.container)$suffix"
+        Services = @($slotId) + @(if ($sidecar) { "$slotId-docker" })
+        DockerContainer = $(if ($sidecar) { "$($docker.container)$suffix" })
+        Network = $(if ($sidecar) { "$($docker.network)$suffix" })
+        Volumes = [pscustomobject][ordered]@{
+            Cache = "$($Config.linux.cacheVolume)$suffix"
+            DockerData = "$($docker.dataVolume)$suffix"
+            DockerCerts = "$($docker.certsVolume)$suffix"
+            Work = "$($docker.workVolume)$suffix"
+            Dind = "$($docker.dindVolume)$suffix"
+            Runtimes = "$($Config.linux.container)-runtimes$suffix"
+        }
+        # Only the repository's own labels and the shared ones: never linux.labels, so no pool job is ever routed here.
+        Labels = @(@($Config.github.labels) + @($Spec.Labels) | Where-Object { $_ } | Select-Object -Unique)
+        Url = $Spec.Url
+        Scope = $(if ($Spec.Url) { 'repos/' + ([Uri]$Spec.Url).AbsolutePath.Trim('/') })
     }
 }
 

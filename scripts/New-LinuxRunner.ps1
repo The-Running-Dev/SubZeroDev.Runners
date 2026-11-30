@@ -25,7 +25,7 @@
 # replaced by this script, never by the updater. -Update refuses a compose container: the updater would restore the old
 # container and fight the compose file.
 # Exit code 0: done. 1: blocked, kept (running job), or failed.
-param([switch] $Build, [switch] $Update, [int] $TimeoutMinutes, [switch] $Force, [ValidatePattern('^linux-\d{2,}$')] [string] $Slot)
+param([switch] $Build, [switch] $Update, [int] $TimeoutMinutes, [switch] $Force, [ValidatePattern('^linux-(\d{2,}|[a-z]([a-z0-9-]*[a-z])?)$')] [string] $Slot)
 . "$PSScriptRoot\Common.ps1"
 . "$PSScriptRoot\RunnerArchive.ps1"
 . "$PSScriptRoot\BuildAgent.ps1"

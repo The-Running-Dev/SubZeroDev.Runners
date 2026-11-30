@@ -1210,7 +1210,7 @@ function Invoke-AddProvision($Operation, $Step, $Inventory, $Row) {
         $directory = if ($Row.Platform -eq 'linux') { Join-Path $Root $Row.Directory } else { Join-Path $Row.InstallPath $Config.windows.directory }
         $record = [pscustomobject][ordered]@{
             slotId = $Row.SlotId; platform = $Row.Platform; state = 'provisioning'; legacy = $false
-            runnerName = $Row.RunnerName; scope = (Get-InventoryScope $Inventory)
+            runnerName = $Row.RunnerName; scope = $(if ($Row.PSObject.Properties['Scope'] -and $Row.Scope) { $Row.Scope } else { Get-InventoryScope $Inventory })
             registrationDirectory = (Get-CanonicalPath $directory); containers = @()
             provisionedUtc = [DateTime]::UtcNow.ToString('o'); operationId = $Operation.id
         }
@@ -1239,7 +1239,9 @@ function Invoke-AddRegister($Operation, $Step, $Inventory, $Row, $Record) {
     if (-not (Get-LocalRegistration $dir)) {
         $scope = [string]$Record.scope
         if ($Row.Platform -eq 'linux') {
-            $arguments = @('configure', '--unattended', '--url', $Config.github.url, '--name', $Record.runnerName, '--labels', ($Row.Labels -join ','), '--work', $Config.linux.workFolder)
+            # A repository slot registers to its own repository; every other Linux slot to github.url.
+            $url = if ($Row.PSObject.Properties['Url'] -and $Row.Url) { $Row.Url } else { $Config.github.url }
+            $arguments = @('configure', '--unattended', '--url', $url, '--name', $Record.runnerName, '--labels', ($Row.Labels -join ','), '--work', $Config.linux.workFolder)
             $orphan = Get-GitHubRunner $scope $Record.runnerName
             if ($orphan) {
                 "  GitHub already has a runner named $($Record.runnerName) (id $($orphan.Id)) that no registration here owns; it is replaced."

@@ -187,7 +187,7 @@ function ConvertTo-LinuxComposeYaml($Config, $Slots, [string] $RootDirectory, [s
 # -d --no-deps, and the only other verb is `config --hash` (read-only). There is no way to ask for `down`.
 function Invoke-LinuxCompose([Parameter(Mandatory)] [string] $File, [Parameter(Mandatory)] [ValidateSet('up', 'config')] [string] $Verb, [Parameter(Mandatory)] [string[]] $Services, [switch] $ForceRecreate) {
     if (-not $Services.Count) { throw "A compose $Verb call must name its services; none were given." }
-    foreach ($service in $Services) { if ($service -notmatch '^linux-\d{2,}(-docker)?$') { throw "Compose service '$service' is not one of this pool's slots." } }
+    foreach ($service in $Services) { if ($service -notmatch '^linux-(\d{2,}|[a-z]([a-z0-9-]*[a-z])?)(-docker)?$') { throw "Compose service '$service' is not one of this pool's slots." } }
     $arguments = @('compose', '-p', $ComposeProject, '-f', $File)
     if ($Verb -eq 'up') { $arguments += @('up', '-d', '--no-deps'); if ($ForceRecreate) { $arguments += '--force-recreate' } }
     else { $arguments += @('config', '--hash', ($Services -join ',')) }

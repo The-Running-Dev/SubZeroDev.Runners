@@ -379,6 +379,37 @@ Test-Case 'Scale: Apply adds linux-01 and linux-02 with their own names, network
     Assert-Exit (Invoke-Apply $f) 0 'Nothing to migrate, add, retire or update'
 }
 
+Test-Case 'Scale: a repository slot registers to its own repository with its own labels, containers and scope, apart from the numbered slots' {
+    $infraUrl = 'https://github.com/The-Running-Dev/SubZeroDev.Infra'
+    $f = New-Fixture -Local @{ linux = [ordered]@{ count = 1; repositorySlots = @([ordered]@{ id = 'infra'; url = $infraUrl; labels = @('subzerodev-infra') }) } }
+    $result = Invoke-Apply $f
+    Assert-Exit $result 0 'linux-infra is active as'
+    Assert-LinuxActive $f 1
+    $record = Get-Slot $f 'linux-infra'
+    Assert ($record.state -eq 'active' -and $record.scope -eq 'repos/The-Running-Dev/SubZeroDev.Infra') "linux-infra is $($record.state) at $($record.scope)."
+    Assert ($record.runnerName -match '\.testhost\.infra$') "linux-infra is named $($record.runnerName)."
+    Assert ((Get-Slot $f 'linux-01').scope -eq 'orgs/AbsoluteZeroDev') 'linux-01 lost the organization scope.'
+    Assert (@(Get-Log $f 'calls.log' | Where-Object { $_ -match '-X POST repos/The-Running-Dev/SubZeroDev\.Infra/actions/runners/registration-token' }).Count -eq 1) 'The registration token was not requested from the repository.'
+    $registration = Get-Content -Raw -LiteralPath (Join-Path $record.registrationDirectory '.runner') | ConvertFrom-Json
+    Assert ($registration.gitHubUrl -eq $infraUrl) "linux-infra registered to $($registration.gitHubUrl)."
+    $labels = @(@((Get-World $f).runners | Where-Object { $_.name -eq $record.runnerName })[0].labels | ForEach-Object { $_.name })
+    Assert ('subzerodev-infra' -in $labels -and 'subzerodev-linux' -notin $labels) "linux-infra has labels $($labels -join ',')."
+    foreach ($name in 'subzerodev-runner-linux-infra', 'subzerodev-runner-linux-docker-infra') { Assert (@(Get-Container $f $name | Where-Object running).Count -eq 1) "$name is not running." }
+    Assert ($result.Output -notmatch 'faketoken') 'The registration token was printed.'
+    Assert-Exit (Invoke-Apply $f) 0 'Nothing to migrate, add, retire or update'
+    Set-Count $f 'linux' 2
+    Assert-Exit (Invoke-Apply $f) 0 'linux-02 is active as'
+    Assert-LinuxActive $f 2
+    $path = Join-Path $f.Clone 'runners.local.json'
+    $settings = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
+    $settings.linux.repositorySlots = @()
+    $settings | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $path
+    Assert-Exit (Invoke-Apply $f @('-Retire')) 0 'linux-infra is retired'
+    Assert ((Get-Slot $f 'linux-infra').state -eq 'retired' -and (Get-Slot $f 'linux-02').state -eq 'active') 'linux-infra was not retired alone.'
+    Assert (@(Get-Log $f 'calls.log' | Where-Object { $_ -match '-X DELETE repos/The-Running-Dev/SubZeroDev\.Infra/actions/runners/\d+$' }).Count -eq 1) 'linux-infra was not deregistered from the repository.'
+    Assert (-not @(Get-Container $f 'subzerodev-runner-linux-infra').Count) 'The runner of linux-infra was not removed.'
+}
+
 if ($IsWindows) {
     Test-Case 'Scale: Windows slots each get their own clone under InstallRoot, and a retired one is deregistered and its clone pruned' {
         $f = New-Fixture -Linux 0 -Windows 2

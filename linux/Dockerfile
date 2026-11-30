@@ -18,6 +18,10 @@ HEALTHCHECK --interval=30s --timeout=15s --start-period=90s --retries=3 CMD ["/b
 # Jobs run as root, like the base: no ownership changes, so the base's SDKs and tools are not copied into another layer.
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends cmake ninja-build python-is-python3 libgtk-3-0 libice6 libsm6 && rm -rf /var/lib/apt/lists/*
+# skopeo, which hosted runners ship and Infra's deploy.yml calls to check a digest exists before it is deployed. Pinned to
+# the bookworm package version.
+ARG SKOPEO_VERSION=1.9.3+ds1-1+b10
+RUN apt-get update && apt-get install -y --no-install-recommends "skopeo=${SKOPEO_VERSION}" && rm -rf /var/lib/apt/lists/*
 # The GitHub CLI, which hosted runners ship and the ActionTemplates gates call (branch-tip-gate in container.yml Publish).
 # Pinned to one release and checked against the SHA-256 GitHub publishes for its linux_amd64 archive.
 ARG GH_VERSION=2.103.3
