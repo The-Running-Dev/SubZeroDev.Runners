@@ -54,6 +54,7 @@ workspace, a non-numeric `lifecycle`/`housekeeping` value. Each runner gets `git
 | `lifecycle` | Drain deadline, supervisor restart delay, backoff, the quick-exit threshold and `startTimeoutSeconds` (how long `Start` waits for the supervisor to initialize, default 60) |
 | `logs`, `housekeeping` | Log age and size caps, cleanup retries, the free-disk warning level |
 | `hostId`, `linux.count`, `windows.count`, `windows.startAtSignIn`, `windows.updateAtSignIn`, `github.runnerGroup` | The [host manager's](docs/host-management.md) settings: this host's ID, the slot counts (`null` = unmanaged, otherwise 0-16), whether the host starts the Windows runners at sign-in, whether that start first pulls this checkout and updates the Windows slots, and the runner group the runners belong to |
+| `linux.repositorySlots` | Linux slots registered to one repository instead of `github.url`, for a repository the pool's organization runners cannot serve: `[{ "id": "infra", "url": "https://github.com/<owner>/<repo>", "labels": ["<label>"] }]`. Each gets `github.labels` plus its own labels (never `linux.labels`, so pool jobs never land on it). Wanted only while `linux.count` is set; removing an entry makes `Apply -Retire` retire it |
 | `housekeeping.minFreeGB`, `buildAgent.estimate.memory` | The free disk below which `Apply` refuses to add a slot, and the Windows memory estimate `Plan` reports (advisory, not enforced) |
 
 Three files are merged, later wins: `runners.json` (committed defaults), `runners.host.json` (written by the host manager
@@ -72,6 +73,7 @@ runner pins are digests and exact versions only.
 | --- | --- | --- |
 | `linux-01` (pre-pool) | `subzerodev-runner-linux` until `Apply` migrates it, then `subzerodev-runner-linux-01` | `subzerodev.runner.linux` (kept) |
 | `linux-NN` | `subzerodev-runner-linux-NN`, with its sidecar, network and volumes ending in `-NN` | `subzerodev.runner.linux.<hostId>.NN` |
+| `linux-<id>` (repository slot) | `subzerodev-runner-linux-<id>`, with its sidecar, network and volumes ending in `-<id>` | `subzerodev.runner.linux.<hostId>.<id>`, on its repository |
 | `winNN` | Its own clone, `%LOCALAPPDATA%\SubZeroDev\Runners\winNN` | `subzerodev.runner.windows.<hostId>.winNN` |
 | `windows-legacy` | This checkout's own single-clone install; retired once `win01` is online, never removed | Its existing name |
 

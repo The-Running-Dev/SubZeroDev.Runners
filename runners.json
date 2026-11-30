@@ -56,6 +56,7 @@
     "count": null,
     "name": "subzerodev.runner.linux",
     "labels": ["subzerodev-linux"],
+    "repositorySlots": [],
     "container": "subzerodev-runner-linux",
     "image": "subzerodev-runner-linux:local",
     "cacheVolume": "subzerodev-runner-linux-cache",

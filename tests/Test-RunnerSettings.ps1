@@ -55,6 +55,22 @@ try {
     Assert-Throws { Read-RunnerConfig (Use-Root @{ github = @{ runnerGroup = @{ name = 'Pool'; repositories = @('not a repo') } } }) } 'A bad group repository was accepted.' 'repositories'
     Assert-Throws { Read-RunnerConfig (Use-Root @{ housekeeping = @{ minFreeGB = -1 } }) } 'A negative minFreeGB was accepted.' 'minFreeGB'
     Assert-Throws { Read-RunnerConfig (Use-Root @{ buildAgent = @{ estimate = @{ memory = 'lots' } } }) } 'A bad memory estimate was accepted.' 'estimate\.memory'
+    # Repository slots: a letter-bounded id that cannot read as a numbered slot or a sidecar, a github.com repository URL,
+    # and labels of their own, so a pool job never lands on a runner its repository cannot reach.
+    $infraUrl = 'https://github.com/The-Running-Dev/SubZeroDev.Infra'
+    $repositorySlot = { param($Id, $Url, $Labels) @{ hostId = 'beast'; linux = @{ repositorySlots = @(@{ id = $Id; url = $Url; labels = $Labels }) } } }
+    $okSlot = Read-RunnerConfig (Use-Root (& $repositorySlot 'infra' $infraUrl @('subzerodev-infra')))
+    Assert (@($okSlot.linux.repositorySlots).Count -eq 1 -and $okSlot.linux.repositorySlots[0].id -eq 'infra') 'A valid repository slot was not kept.'
+    foreach ($bad in 'infra2', 'Infra', '-infra', 'infra-', 'docker', 'infra-docker', ('a' * 21), '') {
+        Assert-Throws { Read-RunnerConfig (Use-Root (& $repositorySlot $bad $infraUrl @('subzerodev-infra'))) } "Repository slot id '$bad' was accepted." 'repositorySlots id'
+    }
+    foreach ($bad in 'https://github.com/The-Running-Dev', 'http://github.com/a/b', 'https://example.com/a/b', 'https://github.com/a/b/c') {
+        Assert-Throws { Read-RunnerConfig (Use-Root (& $repositorySlot 'infra' $bad @('subzerodev-infra'))) } "Repository slot url '$bad' was accepted." 'url must be'
+    }
+    foreach ($bad in @(@(), @('subzerodev-linux'), @('subzerodev-infra', 'bad label'))) {
+        Assert-Throws { Read-RunnerConfig (Use-Root (& $repositorySlot 'infra' $infraUrl $bad)) } "Repository slot labels '$($bad -join ',')' were accepted." 'labels must be'
+    }
+    Assert-Throws { Read-RunnerConfig (Use-Root @{ linux = @{ repositorySlots = @(@{ id = 'infra'; url = $infraUrl; labels = @('a') }, @{ id = 'infra'; url = $infraUrl; labels = @('b') }) } }) } 'A repeated repository slot id was accepted.' 'listed twice'
     $nullFree = Read-RunnerConfig (Use-Root @{ housekeeping = @{ minFreeGB = $null } })
     Assert ($null -eq $nullFree.housekeeping.minFreeGB) 'A null minFreeGB (no free-space check) was refused.'
     # The earlier check accepted a numeric string, so a runners.local.json written for it must still load.
