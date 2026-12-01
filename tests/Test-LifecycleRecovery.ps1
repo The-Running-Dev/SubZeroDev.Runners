@@ -289,6 +289,10 @@ Test-Case 'an unreadable record is kept as evidence when a new one is written, a
 
 # --- Linux stop ---------------------------------------------------------------------------------------------------------
 function Test-LinuxRunnerBusy { $false }
+# These cases cover sidecar mode (runner and docker:dind sidecar), whatever linux.docker.mode runners.local.json sets here.
+$DockerSidecar = $Config.linux.docker.container
+$LinuxContainers = @($DockerSidecar, $Config.linux.container)
+Assert ($DockerSidecar -and $DockerSidecar -ne $Config.linux.container) 'runners.json names no separate sidecar container.'
 $sidecarName = $LinuxContainers[0]
 $runnerName = $LinuxContainers[-1]
 function New-FakeDocker {
