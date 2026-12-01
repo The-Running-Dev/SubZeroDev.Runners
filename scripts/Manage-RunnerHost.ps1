@@ -1857,12 +1857,66 @@ function Invoke-ApplyChanges($inventory, $op, [switch] $Rebuild) {
     if (-not $acted) { 'Nothing to migrate, add, retire or update: the slots match the settings.' }
 }
 
-# The digest a BuildAgent release tag resolves to, read from the registry without pulling.
+# The manifest digest a public image tag names, read from the registry's HTTP API with an anonymous token: the digest
+# is the SHA-256 of the manifest (or index) bytes the registry returns, checked against its Docker-Content-Digest.
+# SZR_REGISTRY_ENDPOINT replaces the registry's https://host (tests point it at a local fake).
+function Get-AnonymousManifestDigest([string] $Repository, [string] $Tag) {
+    $first, $rest = $Repository -split '/', 2
+    if (-not $rest -or ($first -notmatch '[.:]' -and $first -ne 'localhost')) { $first, $rest = 'docker.io', $Repository }
+    if ($first -eq 'docker.io') { $first = 'registry-1.docker.io'; if ($rest -notmatch '/') { $rest = "library/$rest" } }
+    $endpoint = if ($env:SZR_REGISTRY_ENDPOINT) { $env:SZR_REGISTRY_ENDPOINT.TrimEnd('/') } else { "https://$first" }
+    $accept = 'application/vnd.oci.image.index.v1+json', 'application/vnd.docker.distribution.manifest.list.v2+json',
+        'application/vnd.oci.image.manifest.v1+json', 'application/vnd.docker.distribution.manifest.v2+json'
+    $client = [Net.Http.HttpClient]::new()
+    $client.Timeout = [TimeSpan]::FromSeconds(30)
+    try {
+        $get = {
+            param([string] $Token)
+            $request = [Net.Http.HttpRequestMessage]::new([Net.Http.HttpMethod]::Get, "$endpoint/v2/$rest/manifests/$Tag")
+            foreach ($type in $accept) { $request.Headers.Accept.Add([Net.Http.Headers.MediaTypeWithQualityHeaderValue]::new($type)) }
+            if ($Token) { $request.Headers.Authorization = [Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $Token) }
+            $client.SendAsync($request).GetAwaiter().GetResult()
+        }
+        $response = & $get $null
+        if ([int]$response.StatusCode -eq 401) {
+            $challenge = @($response.Headers.WwwAuthenticate | Where-Object { $_.Scheme -eq 'Bearer' })[0]
+            if (-not $challenge) { throw "the registry answered 401 without a Bearer challenge" }
+            $fields = @{}
+            foreach ($m in [regex]::Matches($challenge.Parameter, '(\w+)="([^"]*)"')) { $fields[$m.Groups[1].Value] = $m.Groups[2].Value }
+            if (-not $fields.realm) { throw "the registry's Bearer challenge names no realm" }
+            if ($fields.realm -notmatch '^https://' -and -not $env:SZR_REGISTRY_ENDPOINT) { throw "the registry's token realm $($fields.realm) is not https" }
+            $query = @(foreach ($key in 'service', 'scope') { if ($fields[$key]) { "$key=$([Uri]::EscapeDataString($fields[$key]))" } }) -join '&'
+            $tokenUrl = if ($query) { "$($fields.realm)$(if ($fields.realm -match '\?') { '&' } else { '?' })$query" } else { $fields.realm }
+            $tokenResponse = $client.GetAsync($tokenUrl).GetAwaiter().GetResult()
+            if (-not $tokenResponse.IsSuccessStatusCode) { throw "the anonymous token request answered $([int]$tokenResponse.StatusCode)" }
+            $body = $tokenResponse.Content.ReadAsStringAsync().GetAwaiter().GetResult() | ConvertFrom-Json
+            $token = if ($body.token) { $body.token } else { $body.access_token }
+            if (-not $token) { throw 'the anonymous token response carries no token' }
+            $response = & $get $token
+        }
+        if (-not $response.IsSuccessStatusCode) { throw "the manifest request answered $([int]$response.StatusCode)" }
+        $bytes = $response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult()
+        $digest = 'sha256:' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+        $stated = @(if ($response.Headers.Contains('Docker-Content-Digest')) { $response.Headers.GetValues('Docker-Content-Digest') })[0]
+        if ($stated -and $stated -ne $digest) { throw "the registry states digest $stated but the manifest it returned hashes to $digest" }
+        $digest
+    }
+    finally { $client.Dispose() }
+}
+
+# The digest a BuildAgent release tag resolves to, read from the registry without pulling: { Image; Note }.
+# docker buildx imagetools first. When docker cannot read its credential store (Docker Desktop's helper over SSH, where
+# there is no logon session), the tag is resolved anonymously through the registry's HTTP API instead: the image is public.
 function Resolve-BuildAgentDigest([string] $Repository, [string] $Release) {
     $inspect = Invoke-Docker @('buildx', 'imagetools', 'inspect', "${Repository}:$Release")
+    if ($inspect.ExitCode -ne 0 -and $inspect.Output -match 'error getting credentials') {
+        try { $digest = Get-AnonymousManifestDigest $Repository $Release }
+        catch { throw "Update refused: ${Repository}:$Release could not be resolved: docker could not read its credential store ($($inspect.Output)) and the anonymous registry lookup failed: $($_.Exception.Message). Nothing was changed." }
+        return [pscustomobject]@{ Image = "$Repository@$digest"; Note = "docker could not read its credential store, so ${Repository}:$Release was resolved anonymously from the registry." }
+    }
     if ($inspect.ExitCode -ne 0) { throw "Update refused: ${Repository}:$Release could not be resolved (exit $($inspect.ExitCode)): $($inspect.Output) Nothing was changed." }
     if ($inspect.Output -notmatch 'Digest:\s+(sha256:[0-9a-f]{64})') { throw "Update refused: no digest was found for ${Repository}:$Release. Nothing was changed." }
-    "$Repository@$($Matches[1])"
+    [pscustomobject]@{ Image = "$Repository@$($Matches[1])"; Note = $null }
 }
 
 function Invoke-Update {
@@ -1876,7 +1930,9 @@ function Invoke-Update {
         $slash = $repository.LastIndexOf('/')
         $colon = $repository.LastIndexOf(':')
         if ($colon -gt $slash) { $repository = $repository.Substring(0, $colon) }
-        $image = Resolve-BuildAgentDigest $repository $Version
+        $resolved = Resolve-BuildAgentDigest $repository $Version
+        if ($resolved.Note) { $resolved.Note }
+        $image = $resolved.Image
         $recorded = if ($inventory.PSObject.Properties['buildAgent']) { $inventory.buildAgent }
         # Every digest replaced so far, with its release when known: { image; version }.
         $previous = [Collections.Generic.List[object]]::new()
