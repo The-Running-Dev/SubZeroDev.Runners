@@ -43,6 +43,14 @@ function Find-PwshExe {
     if (Test-Path -LiteralPath $candidate) { return $candidate }
 }
 
+# Why a Windows supervisor must not be started from this process, or $null. Windows OpenSSH ends every process a session
+# started when that session closes, so a supervisor started over SSH stops with the connection and its slot goes offline
+# with nothing to restart it. Starts belong to the signed-in console: AutoStart, or the Startup entry at sign-in.
+function Get-SessionBoundStartBlocker {
+    if (-not ($env:SSH_CONNECTION -or $env:SSH_CLIENT)) { return $null }
+    'this is an SSH session, and Windows OpenSSH ends every process the session started when it closes, so a supervisor started here would stop with it. Start it from the signed-in console instead.'
+}
+
 $WindowsRunner = Join-Path $Root $Config.windows.directory
 $LinuxRunner = Join-Path $Root $Config.linux.directory
 # linux.docker.mode 'sidecar': the Linux runner's Docker daemon is a separate docker:dind container.

@@ -446,6 +446,64 @@ Test-Case 'Hold and Resume of a Windows slot go through its own Manage-WindowsRu
     Assert (($actions -join ',') -eq 'begin Maintenance,begin Start') "The Windows slot saw: $($actions -join ',')."
 }
 
+# --- starts over SSH ---------------------------------------------------------------------------------------------------
+# Windows OpenSSH ends every process a session started when it closes, so no Windows supervisor is started over SSH.
+
+function Invoke-ManagerOverSsh($Fixture, [string[]] $Arguments) {
+    $env:SSH_CONNECTION = '192.0.2.1 50000 192.0.2.2 22'
+    try { Invoke-Manager $Fixture $Arguments } finally { $env:SSH_CONNECTION = $null }
+}
+function Get-WindowsActions($Fixture) { @(Get-Content -LiteralPath (Join-Path $Fixture.WindowsClone 'actions.log') -ErrorAction SilentlyContinue) }
+
+Test-Case 'Over SSH Start-WindowsRunner refuses before maintenance ends and launches nothing; a running supervisor is left alone' {
+    $script:exits = 0; $script:launched = 0; $script:running = $null
+    $saved = @{}
+    foreach ($name in 'Exit-RunnerMaintenance', 'Get-SupervisorProcess', 'Wait-SupervisorInitialized') { $saved[$name] = (Get-Item "function:$name").ScriptBlock }
+    Set-Item -Path function:script:Exit-RunnerMaintenance -Value { param($StateFile, $RunnerDirectory) $script:exits++; $true }
+    Set-Item -Path function:script:Get-SupervisorProcess -Value { $script:running }
+    Set-Item -Path function:script:Wait-SupervisorInitialized -Value { $script:launched++; [pscustomobject]@{ State = 'running'; ProcessId = 4242; Adopted = $false } }
+    $env:SSH_CONNECTION = '192.0.2.1 50000 192.0.2.2 22'
+    try {
+        foreach ($keep in $false, $true) {
+            $message = $null
+            try { Start-WindowsRunner -KeepMaintenance:$keep | Out-Null } catch { $message = $_.Exception.Message }
+            Assert ($message -match 'not started: this is an SSH session' -and $message -match '-Action AutoStart') "KeepMaintenance=$keep was not refused: $message"
+        }
+        Assert ($script:exits -eq 0 -and $script:launched -eq 0) "Maintenance ended $($script:exits) times, $($script:launched) supervisors launched."
+        $script:running = [pscustomobject]@{ ProcessId = 4242 }
+        $answer = Start-WindowsRunner
+        Assert ($answer -match 'already running \(pid 4242\)') "A running supervisor was not left alone: $answer"
+    } finally {
+        $env:SSH_CONNECTION = $null
+        foreach ($name in $saved.Keys) { Set-Item -Path "function:script:$name" -Value $saved[$name] }
+    }
+    $source = [IO.File]::ReadAllText((Join-Path $repo 'scripts\Manage-WindowsRunner.ps1'))
+    $restart = $source.IndexOf("'Restart' {")
+    Assert ($restart -ge 0 -and $source.IndexOf('Get-SessionBoundStartBlocker', $restart) -lt $source.IndexOf('Stop-WindowsRunner', $restart)) 'Restart does not refuse over SSH before it stops the runner.'
+}
+
+Test-Case 'Over SSH host AutoStart and Resume start no Windows slot and say why' {
+    $fixture = New-Fixture
+    $auto = Invoke-ManagerOverSsh $fixture @('-Action', 'AutoStart')
+    Assert ($auto.ExitCode -eq 1 -and $auto.Output -match 'win01: not started: this is an SSH session') "AutoStart exited $($auto.ExitCode).`n$($auto.Output)"
+    $resume = Invoke-ManagerOverSsh $fixture @('-Action', 'Resume', '-Slot', 'win01')
+    Assert ($resume.ExitCode -eq 1 -and $resume.Output -match 'Resume refused for win01; it stays as it is: this is an SSH session') "Resume exited $($resume.ExitCode).`n$($resume.Output)"
+    Assert (-not (Get-WindowsActions $fixture)) "The Windows slot saw: $((Get-WindowsActions $fixture) -join ',')."
+    $linux = Invoke-ManagerOverSsh $fixture @('-Action', 'Hold', '-Slot', 'linux-02')
+    Assert ($linux.ExitCode -eq 0 -and $linux.Output -match 'linux-02: held') "A Linux slot was refused over SSH (exit $($linux.ExitCode)).`n$($linux.Output)"
+}
+
+Test-Case 'Over SSH Apply defers a Windows slot update before its drain and leaves it running' {
+    $fixture = New-Fixture
+    $plan = Invoke-Manager $fixture @('-Action', 'Plan')
+    Assert ($plan.Output -match 'win01') "The fixture plans nothing for win01.`n$($plan.Output)"
+    $apply = Invoke-ManagerOverSsh $fixture @('-Action', 'Apply')
+    Assert ($apply.Output -match 'Deferred: win01 was left running as it is: this is an SSH session.*\(deferred: ssh\)') "win01 was not deferred (exit $($apply.ExitCode)).`n$($apply.Output)"
+    Assert ($apply.ExitCode -ne 0) 'A deferred update was reported as a clean Apply.'
+    Assert (-not (Get-WindowsActions $fixture)) "The Windows slot saw: $((Get-WindowsActions $fixture) -join ',')."
+    Assert (-not (Test-Path -LiteralPath (Join-Path $fixture.State 'operation.json'))) 'A deferred update left an operation journal.'
+}
+
 # --- races -------------------------------------------------------------------------------------------------------------
 
 Test-Case 'Hold racing Resume on one slot ends in one consistent state, never a mix' {

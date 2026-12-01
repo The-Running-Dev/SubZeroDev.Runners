@@ -81,6 +81,8 @@ try {
             exit [int]($result.Outcome -in 'timeout', 'failed')
         }
         'Restart' {
+            $blocker = Get-SessionBoundStartBlocker
+            if ($blocker) { [Console]::Error.WriteLine("Restart refused; nothing was stopped: $blocker"); exit 1 }
             $result = Stop-WindowsRunner -TimeoutMinutes $TimeoutMinutes -Force:$Force -Reason 'restart'
             Write-Outcome $result
             if ($result.Outcome -in 'timeout', 'failed') { exit 1 }

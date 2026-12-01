@@ -675,7 +675,9 @@ function Invoke-AutoStart {
             Update-AtSignIn $current
             $current = Assert-HostInventoryUsable 'Resume'
         }
+        $blocker = Get-SessionBoundStartBlocker
         foreach ($slot in @($current.slots | Where-Object { $_ -and $_.platform -eq 'windows' -and $_.state -eq 'active' } | Sort-Object slotId)) {
+            if ($blocker) { $script:HostFailed = $true; [Console]::Error.WriteLine("$($slot.slotId): not started: $blocker Run AutoStart there."); continue }
             $result = Invoke-InstanceAction $slot 'AutoStart'
             if ($result.ExitCode -eq 0) { "$($slot.slotId): $($result.Output)" }
             else { $script:HostFailed = $true; [Console]::Error.WriteLine("$($slot.slotId): AutoStart failed (exit $($result.ExitCode)): $($result.Output)") }
@@ -783,6 +785,8 @@ function Invoke-Resume {
     Use-HostLock -Kind 'Manage-RunnerHost Resume' -Joinable -ScriptBlock {
         $record = Get-ManagedSlot 'Resume'
         if ($record.platform -eq 'windows') {
+            $blocker = Get-SessionBoundStartBlocker
+            if ($blocker) { $script:HostFailed = $true; [Console]::Error.WriteLine("Resume refused for ${Slot}; it stays as it is: $blocker Run Resume there."); return }
             $result = Invoke-InstanceAction $record 'Start'
             if ($result.ExitCode -ne 0) { $script:HostFailed = $true; [Console]::Error.WriteLine("Resume failed for $Slot (exit $($result.ExitCode)): $($result.Output)"); return }
             "${Slot}: $($result.Output)"
@@ -1580,6 +1584,8 @@ function Invoke-UpdateResume($Operation, $Step, $Record) {
         $held = Get-StepFact (Get-OperationStep $Operation 'drain') 'heldBefore'
         Complete-OperationMaintenance ([pscustomobject]@{ name = 'resume'; heldBefore = $held }) (Get-SlotMaintenanceFile $Record) ([string]$Record.registrationDirectory) | Out-Null
     } else {
+        $blocker = Get-SessionBoundStartBlocker
+        if ($blocker) { throw "Apply stopped before starting $($Record.slotId): $blocker The journal is kept; rerun Apply there." }
         $result = Invoke-InstanceAction $Record 'Start'
         if ($result.ExitCode -ne 0) { throw "Apply stopped: starting $($Record.slotId) exited $($result.ExitCode): $($result.Output) The journal is kept; rerun Apply." }
     }
@@ -1601,6 +1607,8 @@ function Invoke-SlotUpdate($Inventory, $Operation, [string] $SlotId, [string[]] 
     if (-not $Operation) {
         if ($record.state -ne 'active') { "Not updated: $SlotId is $($record.state), not active."; $script:ApplyExit = 3; return }
         if (Test-Path -LiteralPath (Get-SlotMaintenanceFile $record)) { "Deferred: $SlotId is held; Resume it, then rerun Apply (deferred: held)."; $script:ApplyExit = 3; return }
+        # Checked before the drain: an update over SSH would stop the supervisor and start one that dies with the session.
+        if ($record.platform -eq 'windows' -and (Get-SessionBoundStartBlocker)) { "Deferred: $SlotId was left running as it is: $(Get-SessionBoundStartBlocker) Rerun Apply there (deferred: ssh)."; $script:ApplyExit = 3; return }
         if ($record.platform -eq 'linux') {
             $row = @(Get-LinuxSlots $Config $Inventory $null | Where-Object { $_.SlotId -eq $SlotId }) | Select-Object -First 1
             if (-not $row -or -not $row.Composed) { "Not updated: $SlotId does not run on compose yet."; $script:ApplyExit = 3; return }
@@ -1815,6 +1823,7 @@ function Invoke-ApplyChanges($inventory, $op, [switch] $Rebuild) {
                 }
             }
             foreach ($add in $adds) {
+                if ($add.platform -eq 'windows' -and (Get-SessionBoundStartBlocker)) { "Deferred: $($add.slotId) was not added: $(Get-SessionBoundStartBlocker) Rerun Apply there (deferred: ssh)."; $script:ApplyExit = 3; continue }
                 Invoke-SlotAdd $inventory $null $add.slotId $add.platform
                 $inventory = Assert-HostInventoryUsable 'Apply'
             }
