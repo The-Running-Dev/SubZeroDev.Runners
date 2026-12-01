@@ -33,7 +33,7 @@ jobs:
     uses: The-Running-Dev/GitHub-ActionTemplates/.github/workflows/docs.yml@1c3b5f76554aca455cd4a284c4e473edd21c0d72 # v2.0.0
     with:
       runs-on: subzerodev-linux
-      image: ghcr.io/the-running-dev/build-agent@sha256:cc13d62b66fab58e264eb583de5c47eb5f49a3ee8a2cdd48f0de0b1d0ba16556
+      image: ghcr.io/the-running-dev/build-agent@sha256:973a1d65ab3bb9bab7926640d2106384895aae475c9c90dd6f9ca24e1640fd0b
       source: tests/fixtures/self-hosted-docs
       builder: template
       title: SubZeroDev self-hosted docs smoke

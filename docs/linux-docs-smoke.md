@@ -21,7 +21,7 @@ Existing containers acquire the mount only when recreated.
 The manual consumer workflow is [`tests/linux-runner-docs-smoke.yml`](../tests/linux-runner-docs-smoke.yml).
 It calls ActionTemplates `docs.yml` at `1c3b5f76554aca455cd4a284c4e473edd21c0d72`
 with `runs-on: subzerodev-linux` and the image configured in `runners.json`:
-`ghcr.io/the-running-dev/build-agent@sha256:cc13d62b66fab58e264eb583de5c47eb5f49a3ee8a2cdd48f0de0b1d0ba16556`.
+`ghcr.io/the-running-dev/build-agent@sha256:973a1d65ab3bb9bab7926640d2106384895aae475c9c90dd6f9ca24e1640fd0b`.
 This uses the image's real `build node-template` and bundled Docusaurus template.
 It builds two fixture pages, explicitly uploads the site and disables deployment.
 It does not exercise the Windows `BuildAgent.Tool` wrapper.

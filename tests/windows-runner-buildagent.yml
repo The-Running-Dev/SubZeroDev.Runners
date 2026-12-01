@@ -33,11 +33,11 @@ on:
         type: string
       expected_tool_version:
         description: BuildAgent.Tool version pinned in runners.json
-        default: 2.1.0
+        default: 2.2.0
         type: string
       expected_image_digest:
         description: BuildAgent image digest pinned in runners.json
-        default: sha256:cc13d62b66fab58e264eb583de5c47eb5f49a3ee8a2cdd48f0de0b1d0ba16556
+        default: sha256:973a1d65ab3bb9bab7926640d2106384895aae475c9c90dd6f9ca24e1640fd0b
         type: string
       fixture_repository:
         description: Repository holding the known-good project to build

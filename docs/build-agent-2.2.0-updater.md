@@ -17,15 +17,18 @@ mutex; matching installations are skipped. Status checks do not install anything
 `Install-BuildAgent.ps1` can upgrade the shared installation when deliberately run; that remains a separate
 approval-gated host action.
 
-`buildAgent.image` remains:
+This integration kept `buildAgent.image` at the 2.1.0 image
+(`sha256:cc13d62b66fab58e264eb583de5c47eb5f49a3ee8a2cdd48f0de0b1d0ba16556`). On 2026-12-01 the default moved to
+the 2.2.0 image:
 
 ```text
-ghcr.io/the-running-dev/build-agent@sha256:cc13d62b66fab58e264eb583de5c47eb5f49a3ee8a2cdd48f0de0b1d0ba16556
+ghcr.io/the-running-dev/build-agent@sha256:973a1d65ab3bb9bab7926640d2106384895aae475c9c90dd6f9ca24e1640fd0b
 ```
 
-This is still `BUILD_AGENT_IMAGE` for build invocations and the default Linux runner base. No v2.2.0 image
-adoption, runner image rebuild, toolchain bump or mounted runner self-update is included here. The 2.2.0
-host launcher with this older image requires real build acceptance separately.
+This is `BUILD_AGENT_IMAGE` for build invocations and the default Linux runner base. Between 2.1.0 and 2.2.0 the
+image's Dockerfile and its `start-dockerd`, `stop-dockerd` and `build-agent-entrypoint` scripts are unchanged; the
+release changes the updater and dependencies. A host whose `runners.local.json` pins `buildAgent.image` keeps that
+pin until `Manage-RunnerHost.ps1 -Action Update -Version 2.2.0` moves it and rebuilds the Linux runner image.
 
 ## Released contract used here
 

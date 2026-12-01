@@ -19,7 +19,7 @@
       "channel": "8.0",
       "directory": "%LOCALAPPDATA%\\SubZeroDev\\BuildAgent\\dotnet"
     },
-    "image": "ghcr.io/the-running-dev/build-agent@sha256:cc13d62b66fab58e264eb583de5c47eb5f49a3ee8a2cdd48f0de0b1d0ba16556",
+    "image": "ghcr.io/the-running-dev/build-agent@sha256:973a1d65ab3bb9bab7926640d2106384895aae475c9c90dd6f9ca24e1640fd0b",
     "docker": {
       "host": null,
       "readyTimeoutSeconds": 300
