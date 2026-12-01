@@ -4,7 +4,8 @@
 $ErrorActionPreference = 'Stop'
 $checker = Join-Path $PSScriptRoot 'Assert-WindowsRunnerBuildAgent.ps1'
 . (Join-Path $PSScriptRoot 'BuildAgentAcceptance.ps1')
-$digest = 'sha256:cc13d62b66fab58e264eb583de5c47eb5f49a3ee8a2cdd48f0de0b1d0ba16556'
+# The checker defaults to the runners.json pin, so the synthetic evidence carries that same digest.
+$digest = (Get-Content -LiteralPath (Join-Path (Split-Path $PSScriptRoot -Parent) 'runners.json') -Raw | ConvertFrom-Json).buildAgent.image -replace '^.*@', ''
 $names = 'subzerodev.runner.windows.test-host.win01', 'subzerodev.runner.windows.test-host.win02'
 $reportDirectory = Join-Path ([IO.Path]::GetTempPath()) "buildagent-evidence-test-$PID"
 
