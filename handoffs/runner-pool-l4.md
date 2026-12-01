@@ -162,7 +162,7 @@ are outside L4. `SubZeroDev.Platform.Updater` is public and stays excluded (D1).
 8. **Record (this repository).** Done 2026-11-26: L4 is done.
    - The validation table gets one L4 row per repository ([runner-pool-plan.md](../docs/runner-pool-plan.md#l4-by-repository)).
    - Checked on 2026-11-26 against each repository's main: every non-release job except Licensing `publish` (moved 2026-11-30, Licensing #99) reads its D5 variable (the HollowMoon smoke's `docs` uses the fixed `subzerodev-linux` label), and every variable those jobs read is set.
-   - Stay hosted: none. The D6 jobs moved in slice 7 and Licensing `ci.yml` `publish` in Licensing #99, both 2026-11-30. Neither has run on the pool yet: they wait for a real tag, dispatch or deploy.
+   - Stay hosted: none. The D6 jobs moved in slice 7 and Licensing `ci.yml` `publish` in Licensing #99, both 2026-11-30. Of these, only Licensing `container.yml` `Deploy` has run on the pool (passed 2026-12-01, slice 7); the release jobs and `publish` wait for a real tag or dispatch.
    - Slices 6 and 7 are optional. Slice 6 ran 2026-11-26 to 2026-11-27 and slice 7 on 2026-11-30 (see above).
    - L4 is done when every non-release job has passed L2 on the pool or has a recorded reason to stay hosted.
 
