@@ -118,6 +118,7 @@ switch ($args[0]) {
     }
     'buildx' {
         $ref = $args[-1]
+        if ($state.credentialsBroken) { [Console]::Error.WriteLine('ERROR: error getting credentials - err: exit status 1, out: `A specified logon session does not exist. It may already have been terminated.`'); exit 1 }
         $digest = $state.registry.$ref
         if (-not $digest) { [Console]::Error.WriteLine("ERROR: ${ref}: not found"); exit 1 }
         "Name:      $ref"; 'MediaType: application/vnd.oci.image.index.v1+json'; "Digest:    $digest"; exit 0
@@ -399,6 +400,82 @@ Test-Case 'A held slot is deferred (deferred: held) and a busy one left as it is
     Assert ($apply.Output -match 'linux-03 is updated') "linux-03 was not updated once idle: $($apply.Output)"
     foreach ($n in 1, 2, 3) { Assert-OnCurrentImage $f $n }
 }
+
+# --- Update without a usable credential store ---------------------------------------------------------------------------
+
+# A fake registry on 127.0.0.1: /v2/<name>/manifests/<tag> answers 401 with a Bearer challenge until a request carries the
+# token /token hands out. $registry.mode: ok (the manifest, its true digest stated), mismatch (another digest stated),
+# missing (404). $registry.log records each request line with its Authorization header.
+$registry = [hashtable]::Synchronized(@{ mode = 'ok'; log = [Collections.ArrayList]::Synchronized([Collections.ArrayList]::new()); port = 0 })
+$registry.manifest = [Text.Encoding]::UTF8.GetBytes('{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}')
+$registry.digest = 'sha256:' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($registry.manifest)).ToLowerInvariant()
+$registryJob = Start-ThreadJob -ArgumentList $registry -ScriptBlock {
+    param($R)
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+    $listener.Start()
+    $R.listener = $listener
+    $R.port = $listener.LocalEndpoint.Port
+    while ($true) {
+        $client = $listener.AcceptTcpClient()
+        try {
+            $stream = $client.GetStream()
+            $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::ASCII, $false, 1024, $true)
+            $requestLine = $reader.ReadLine()
+            $auth = ''
+            while (($header = $reader.ReadLine())) { if ($header -match '^Authorization:\s*(.*)$') { $auth = $Matches[1] } }
+            $path = ($requestLine -split ' ')[1]
+            [void]$R.log.Add("$path auth=$auth")
+            $status = '200 OK'; $headers = @('Content-Type: application/json'); $body = [byte[]]@()
+            if ($path -like '/token*') { $body = [Text.Encoding]::UTF8.GetBytes('{"token":"anon-token"}') }
+            elseif ($auth -ne 'Bearer anon-token') {
+                $status = '401 Unauthorized'
+                $headers += "WWW-Authenticate: Bearer realm=`"http://127.0.0.1:$($R.port)/token`",service=`"fake`",scope=`"repository:x:pull`""
+            }
+            elseif ($R.mode -eq 'missing') { $status = '404 Not Found' }
+            else {
+                $body = $R.manifest
+                $stated = if ($R.mode -eq 'mismatch') { 'sha256:' + ('2' * 64) } else { $R.digest }
+                $headers += "Docker-Content-Digest: $stated"
+            }
+            $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $status`r`n$(($headers + "Content-Length: $($body.Length)", 'Connection: close') -join "`r`n")`r`n`r`n")
+            $stream.Write($head, 0, $head.Length); $stream.Write($body, 0, $body.Length); $stream.Flush()
+        }
+        catch { }
+        finally { $client.Dispose() }
+    }
+}
+while (-not $registry.port) { Start-Sleep -Milliseconds 50 }
+function Invoke-AnonymousUpdate($Fixture, [string] $Mode) {
+    $registry.mode = $Mode; $registry.log.Clear()
+    Update-Docker $Fixture { param($s) $s | Add-Member -Force credentialsBroken $true }
+    $env:SZR_REGISTRY_ENDPOINT = "http://127.0.0.1:$($registry.port)"
+    try { Invoke-Update $Fixture '1.5.0' } finally { $env:SZR_REGISTRY_ENDPOINT = $null }
+}
+
+Test-Case 'When docker cannot read its credential store, Update resolves the release anonymously from the registry and proceeds' {
+    $f = New-ActiveFixture
+    $result = Invoke-AnonymousUpdate $f 'ok'
+    Assert-Exit $result 0 'resolved anonymously from the registry'
+    Assert ($result.Output -match 'linux-01 is updated') "Update did not update the slot: $($result.Output)"
+    $expected = "$agentRepository@$($registry.digest)"
+    Assert ((Get-LocalSettings $f).buildAgent.image -eq $expected -and (Get-Inventory $f).buildAgent.image -eq $expected) "The anonymously resolved digest $expected was not recorded."
+    $name = $agentRepository -replace '^[^/]+/', ''
+    Assert (@($registry.log | Where-Object { $_ -match "^/v2/$([regex]::Escape($name))/manifests/1\.5\.0 auth=Bearer anon-token$" }).Count -eq 1) "The manifest was not read with the anonymous token: $($registry.log -join '; ')"
+    Assert (@($registry.log | Where-Object { $_ -match '^/token\?service=fake&scope=repository%3Ax%3Apull ' }).Count -eq 1) "The token was not requested for the challenge's service and scope: $($registry.log -join '; ')"
+}
+
+Test-Case 'A registry digest that does not match its manifest, or a missing release, is refused before anything changes' {
+    $f = New-ActiveFixture
+    $settings = Get-Content -Raw -LiteralPath (Join-Path $f.Clone 'runners.local.json')
+    $inventory = Get-Content -Raw -LiteralPath (Join-Path $f.State 'inventory.json')
+    Assert-Exit (Invoke-AnonymousUpdate $f 'mismatch') 1 'credential store.*anonymous registry lookup failed: the registry states digest .* but the manifest it returned hashes to .*Nothing was changed'
+    Assert-Exit (Invoke-AnonymousUpdate $f 'missing') 1 'anonymous registry lookup failed: the manifest request answered 404.*Nothing was changed'
+    Assert ((Get-Content -Raw -LiteralPath (Join-Path $f.Clone 'runners.local.json')) -eq $settings) 'runners.local.json was changed.'
+    Assert ((Get-Content -Raw -LiteralPath (Join-Path $f.State 'inventory.json')) -eq $inventory) 'The inventory was changed.'
+}
+
+# Stopping the listener ends the job's AcceptTcpClient wait.
+$registry.listener.Stop(); Remove-Job $registryJob -Force
 
 # --- resources --------------------------------------------------------------------------------------------------------
 

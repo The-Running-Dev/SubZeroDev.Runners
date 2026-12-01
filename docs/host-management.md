@@ -214,6 +214,11 @@ resolve, before anything changes. It resolves the tag to its digest and writes i
 (`buildAgent.image`, other keys kept) and the inventory, with the digest it replaced, before anything is recreated. It
 then rebuilds the Linux image on it (when `linux.baseImage` follows `buildAgent.image`) and applies.
 
+The tag is resolved with `docker buildx imagetools inspect`. When Docker cannot read its credential store (Docker
+Desktop's helper fails over SSH, where there is no logon session), `Update` resolves the tag anonymously through the
+registry's HTTP API instead, says so, and checks that the manifest it receives hashes to the digest the registry
+states. The BuildAgent image is public, so no sign-in is needed; no credential-helper workaround is needed over SSH.
+
 After any adds and retires, `Apply` updates each slot whose containers, image or clone differ from the settings, one at
 a time, inside that slot's drain (journaled `drain`, `change`, `resume`, `verify`, `commit`): a Linux slot's own compose
 services are recreated (sidecar, then runner; the registration is kept), a Windows slot's clone is synced and its runner
