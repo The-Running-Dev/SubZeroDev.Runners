@@ -91,6 +91,22 @@ To start at sign-in, set `"windows": { "startAtSignIn": true }` in `runners.loca
 That writes `SubZeroDev Runners AutoStart.cmd` into your per-user Startup folder (no elevation). Set the value back to
 `false` and run `Startup` again to remove it. Setup never enables automatic sign-in or restarts Windows.
 
+### Not over SSH
+
+Windows OpenSSH ends every process a session started when that session closes, so a Windows supervisor started over SSH
+would stop with the connection and leave its slot offline. Over SSH (`SSH_CONNECTION` or `SSH_CLIENT` is set) nothing
+starts a Windows supervisor, and each path says so instead of reporting success:
+
+- `AutoStart`, `Resume` of a Windows slot, and `Manage-WindowsRunner.ps1 -Action Start`, `AutoStart` and `Restart` refuse
+  and exit 1. `Restart` refuses before it stops anything; `Start` refuses before maintenance ends. A supervisor that is
+  already running is left as it is.
+- `Apply` and `Update` defer a Windows slot update before its drain (`deferred: ssh`, exit 3) and a Windows slot add,
+  so the slot keeps running on what it had; Linux slots update as usual. Rerun `Apply` from the console to finish.
+- An unfinished operation that reaches a Windows start over SSH stops there with its journal kept.
+
+Stops, holds and everything for Linux slots work over SSH. Start Windows slots from the signed-in console
+(`Manage-RunnerHost.ps1 -Action AutoStart`), or sign in and let the Startup entry do it.
+
 ### Update at sign-in
 
 With `"windows": { "updateAtSignIn": true }` in `runners.local.json`, `AutoStart` (the Startup entry's, or yours) first

@@ -384,6 +384,11 @@ function Wait-SupervisorInitialized {
 # explicit Start, or the host Resume, ends maintenance.
 function Start-WindowsRunner {
     param([int] $TimeoutSeconds = $SupervisorStartTimeoutSeconds, [switch] $KeepMaintenance)
+    # Refused before maintenance ends, so a held runner stays held. A supervisor already running is left to run.
+    if (-not (Get-SupervisorProcess)) {
+        $blocker = Get-SessionBoundStartBlocker
+        if ($blocker) { throw "The supervisor was not started: $blocker Manage-RunnerHost.ps1 -Action AutoStart starts every Windows slot; signing in does the same through the Startup entry." }
+    }
     if (-not $KeepMaintenance) { Exit-RunnerMaintenance $MaintenanceFile $WindowsRunner | Out-Null }
     $running = Get-SupervisorProcess
     if ($running) { $ready = Wait-SupervisorInitialized ([pscustomobject]@{ Id = $running.ProcessId }) ([datetime]::MinValue) $TimeoutSeconds }
