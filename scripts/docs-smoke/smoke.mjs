@@ -4,7 +4,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 
-export const IMAGE = 'ghcr.io/the-running-dev/build-agent@sha256:cc13d62b66fab58e264eb583de5c47eb5f49a3ee8a2cdd48f0de0b1d0ba16556';
+export const IMAGE = 'ghcr.io/the-running-dev/build-agent@sha256:973a1d65ab3bb9bab7926640d2106384895aae475c9c90dd6f9ca24e1640fd0b';
 export const TEMPLATE = '1c3b5f76554aca455cd4a284c4e473edd21c0d72';
 const SITE = 'artifacts/self-hosted-docs-smoke';
 const marker = 'SubZeroDev Linux runner documentation smoke fixture.';
