@@ -199,4 +199,4 @@ try {
 
 $failed = @($cases | Where-Object { -not $_.Passed })
 Write-Host "$($cases.Count - $failed.Count)/$($cases.Count) passed"
-if ($failed.Count) { exit 1 }
+exit $(if ($failed.Count) { 1 } else { 0 })
