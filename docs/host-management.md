@@ -175,7 +175,24 @@ renamed, running or unreadable one is kept and reported (exit 1); one already go
 
 ## Adding and retiring slots
 
-Set `linux.count` and `windows.count` in `runners.local.json` (or run `Init`), review with `Plan`, then apply:
+One command does it all. `Set-RunnerSlots.ps1` writes the counts into `runners.local.json`, touching only those keys. It
+shows the plan, asks, then applies that same plan (`-ExpectPlan`) and prints `Status`:
+
+```powershell
+.\scripts\Set-RunnerSlots.ps1 -Linux 3                # add a third Linux slot
+.\scripts\Set-RunnerSlots.ps1 -Linux 2 -Retire        # back to two: retires the highest-numbered slot
+.\scripts\Set-RunnerSlots.ps1 -Windows 2 -PlanOnly    # show what would change; runners.local.json is put back
+.\scripts\Set-RunnerSlots.ps1                         # no count: review and apply what the settings already ask for
+```
+
+`-Yes` skips the question. `-PlanOnly`, declining, or a Plan that fails puts `runners.local.json` back as it was. A
+failed Apply keeps the new counts: run the script again to finish. Exit 0 means done (or nothing to do), 3 that a change
+was not applied (declined, `-PlanOnly`, or Apply skipped or deferred one), and 1 that something failed. Run it on the
+host itself. Linux changes work over SSH; Windows adds and updates are deferred there (exit 3, see
+[Not over SSH](#not-over-ssh)), so run it again from the signed-in console to finish them.
+
+The same steps by hand: set `linux.count` and `windows.count` in `runners.local.json` (or run `Init`), review with
+`Plan`, then apply:
 
 ```powershell
 .\scripts\Manage-RunnerHost.ps1 -Action Plan -Json                    # note the planHash
